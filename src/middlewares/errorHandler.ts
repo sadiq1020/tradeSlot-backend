@@ -1,24 +1,42 @@
 import type { Request, Response, NextFunction } from 'express';
+import { ZodError } from 'zod';
 import { AppError } from '../errors/AppError.js';
 import { config } from '../config/index.js';
 
 export const errorHandler = (
-  err: Error | AppError,
+  err: Error | AppError | ZodError,
   _req: Request,
   res: Response,
   _next: NextFunction
 ): void => {
-  const statusCode = err instanceof AppError ? err.statusCode : 500;
-  const message = err.message || 'Internal Server Error';
+  let statusCode = 500;
+  let message = 'Internal Server Error';
+  let errors: unknown = undefined;
 
-  console.error(`[Error] ${statusCode} - ${message}`);
-  if (config.env === 'development' && !(err instanceof AppError)) {
-    console.error(err.stack);
+  if (err instanceof AppError) {
+    statusCode = err.statusCode;
+    message = err.message;
+  } else if (err instanceof ZodError) {
+    statusCode = 400;
+    message = 'Validation Error';
+    errors = err.issues.map((issue) => ({
+      path: issue.path.join('.').replace(/^(body|query|params)\./, ''),
+      message: issue.message,
+    }));
+  } else if (err instanceof Error) {
+    message = err.message;
+  }
+
+  if (statusCode >= 500) {
+    console.error(`[Server Error] ${statusCode} - ${message}`);
+    if (err.stack) console.error(err.stack);
   }
 
   res.status(statusCode).json({
     success: false,
+    statusCode,
     message,
-    ...(config.env === 'development' && { stack: err.stack }),
+    ...(errors !== undefined && { errors }),
+    ...(config.env === 'development' && statusCode >= 500 && { stack: err.stack }),
   });
 };
