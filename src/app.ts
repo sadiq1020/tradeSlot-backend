@@ -1,12 +1,14 @@
 import express, { type Application, type Request, type Response } from 'express';
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
+import { apiRoutes } from './routes/index.js';
+import { errorHandler } from './middlewares/errorHandler.js';
+import { notFound } from './middlewares/notFound.js';
+import { config } from './config/index.js';
 
 const app: Application = express();
 
-// Stripe webhook requires raw body before express.json() is applied.
-// We configure raw body capture on the webhook route in the payment module,
-// and apply express.json() for all standard routes.
+// Exclude express.json() for Stripe webhook raw-body endpoint
 app.use((req, res, next) => {
   if (req.originalUrl === '/api/v1/payments/webhook') {
     next();
@@ -19,7 +21,7 @@ app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
 app.use(
   cors({
-    origin: process.env.CLIENT_URL || 'http://localhost:3000',
+    origin: config.clientUrl || 'http://localhost:3000',
     credentials: true,
   })
 );
@@ -32,6 +34,7 @@ app.get('/', (_req: Request, res: Response) => {
     description: 'Multi-channel booking platform for tradespeople',
     status: 'online',
     health: '/health',
+    apiRoot: '/api/v1',
   });
 });
 
@@ -43,5 +46,14 @@ app.get('/health', (_req: Request, res: Response) => {
     service: 'tradeSlot-backend',
   });
 });
+
+// Application API routes
+app.use('/api/v1', apiRoutes);
+
+// 404 handler
+app.use(notFound);
+
+// Global error handler
+app.use(errorHandler);
 
 export default app;
