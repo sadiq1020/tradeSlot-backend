@@ -5,3 +5,124 @@ datasource db {
 generator client {
   provider = "prisma-client-js"
 }
+
+enum Channel {
+  WHATSAPP
+  WEBCHAT
+}
+
+enum BookingStatus {
+  PENDING
+  CONFIRMED
+  CANCELLED
+  COMPLETED
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+  REFUNDED
+}
+
+model Business {
+  id        String   @id @default(cuid())
+  name      String
+  traders   Trader[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("businesses")
+}
+
+model Trader {
+  id              String     @id @default(cuid())
+  name            String
+  email           String     @unique
+  passwordHash    String
+  phone           String?
+  stripeAccountId String?
+  stripeOnboarded Boolean    @default(false)
+  businessId      String?
+  business        Business?  @relation(fields: [businessId], references: [id], onDelete: SetNull)
+  workAreas       WorkArea[]
+  bookings        Booking[]
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+
+  @@map("traders")
+}
+
+model WorkArea {
+  id        String   @id @default(cuid())
+  traderId  String
+  trader    Trader   @relation(fields: [traderId], references: [id], onDelete: Cascade)
+  date      DateTime @db.Date
+  areaLabel String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([traderId, date])
+  @@map("work_areas")
+}
+
+model Customer {
+  id               String            @id @default(cuid())
+  name             String?
+  phone            String?           @unique
+  email            String?
+  incomingMessages IncomingMessage[]
+  bookings         Booking[]
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  @@map("customers")
+}
+
+model IncomingMessage {
+  id                String   @id @default(cuid())
+  channel           Channel
+  externalSenderId  String
+  rawPayload        Json
+  normalizedContent String
+  customerId        String?
+  customer          Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  createdAt         DateTime @default(now())
+
+  @@map("incoming_messages")
+}
+
+model Booking {
+  id            String        @id @default(cuid())
+  traderId      String
+  trader        Trader        @relation(fields: [traderId], references: [id], onDelete: Cascade)
+  customerId    String
+  customer      Customer      @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  channel       Channel
+  requestedTime DateTime
+  slotStart     DateTime
+  slotEnd       DateTime
+  bufferMinutes Int           @default(30)
+  status        BookingStatus @default(PENDING)
+  payment       Payment?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  @@map("bookings")
+}
+
+model Payment {
+  id                   String        @id @default(cuid())
+  bookingId            String        @unique
+  booking              Booking       @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  stripePaymentIntentId String?      @unique
+  stripeAccountId      String
+  amount               Int
+  applicationFeeAmount Int
+  status               PaymentStatus @default(PENDING)
+  stripeEventId        String?       @unique
+  createdAt            DateTime      @default(now())
+  updatedAt            DateTime      @updatedAt
+
+  @@map("payments")
+}
