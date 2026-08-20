@@ -1,14 +1,14 @@
 import { Router } from 'express';
-import { login, refresh, logout, getMe } from './auth.controller.js';
+import { AuthControllers } from './auth.controller.js';
 import { requireAuth } from '../../middlewares/auth.js';
 import { validateRequest } from '../../middlewares/validateRequest.js';
-import { loginSchema, refreshTokenSchema } from './auth.validation.js';
+import { AuthValidation } from './auth.validation.js';
 
 const router = Router();
 
-router.post('/login', validateRequest(loginSchema), login);
-router.post('/refresh', validateRequest(refreshTokenSchema), refresh);
-router.post('/logout', logout);
-router.get('/me', requireAuth, getMe);
+router.post('/login', validateRequest(AuthValidation.loginSchema), AuthControllers.login);
+router.post('/refresh', validateRequest(AuthValidation.refreshTokenSchema), AuthControllers.refresh);
+router.post('/logout', AuthControllers.logout);
+router.get('/me', requireAuth, AuthControllers.getMe);
 
-export const authRoutes = router;
+export const AuthRoutes = router;

@@ -1,6 +1,6 @@
 import { Router } from 'express';
-import { authRoutes } from '../modules/auth/auth.routes.js';
-import { traderRoutes } from '../modules/trader/trader.routes.js';
+import { AuthRoutes } from '../modules/auth/auth.routes.js';
+import { TraderRoutes } from '../modules/trader/trader.routes.js';
 import { workAreaRoutes } from '../modules/work-area/work-area.routes.js';
 import { bookingRoutes } from '../modules/booking/booking.routes.js';
 import { whatsappRoutes } from '../modules/whatsapp/whatsapp.routes.js';
@@ -11,8 +11,8 @@ import { customerRoutes } from '../modules/customer/customer.routes.js';
 const router = Router();
 
 const moduleRoutes = [
-  { path: '/auth', route: authRoutes },
-  { path: '/traders', route: traderRoutes },
+  { path: '/auth', route: AuthRoutes },
+  { path: '/traders', route: TraderRoutes },
   { path: '/work-areas', route: workAreaRoutes },
   { path: '/bookings', route: bookingRoutes },
   { path: '/whatsapp', route: whatsappRoutes },

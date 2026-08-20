@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const loginSchema = z.object({
+const loginSchema = z.object({
   body: z.object({
     email: z
       .string({ message: 'Email is required' })
@@ -14,7 +14,7 @@ export const loginSchema = z.object({
   }),
 });
 
-export const refreshTokenSchema = z.object({
+const refreshTokenSchema = z.object({
   body: z
     .object({
       refreshToken: z.string().optional(),
@@ -26,3 +26,8 @@ export const refreshTokenSchema = z.object({
     })
     .optional(),
 });
+
+export const AuthValidation = {
+  loginSchema,
+  refreshTokenSchema,
+};

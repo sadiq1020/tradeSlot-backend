@@ -1,24 +1,25 @@
-import type { Response, NextFunction } from 'express';
+import { catchAsync } from '../../utils/catchAsync.js';
+import { sendResponse } from '../../utils/sendResponse.js';
+import { TraderServices } from './trader.service.js';
 import type { AuthenticatedRequest } from '../../middlewares/auth.js';
-import { TraderService } from './trader.service.js';
-import { sendResponse } from '../../utils/response.js';
+import { AppError } from '../../errors/AppError.js';
 
-export const getProfile = async (
-  req: AuthenticatedRequest,
-  res: Response,
-  next: NextFunction
-): Promise<void> => {
-  try {
-    const traderId = req.user?.userId || 'dummy_id';
-    const profile = await TraderService.getProfile(traderId);
-
-    sendResponse(res, {
-      success: true,
-      statusCode: 200,
-      message: 'Trader profile retrieved',
-      data: profile,
-    });
-  } catch (error) {
-    next(error);
+const getProfile = catchAsync(async (req: AuthenticatedRequest, res) => {
+  const traderId = req.user?.userId;
+  if (!traderId) {
+    throw new AppError('Unauthorized', 401);
   }
+
+  const profile = await TraderServices.getProfile(traderId);
+
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: 'Trader profile retrieved successfully',
+    data: profile,
+  });
+});
+
+export const TraderControllers = {
+  getProfile,
 };
