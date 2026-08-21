@@ -1,46 +1,79 @@
-import type { Response, NextFunction } from 'express';
+import { catchAsync } from '../../utils/catchAsync.js';
+import { sendResponse } from '../../utils/sendResponse.js';
+import { WorkAreaServices } from './work-area.service.js';
 import type { AuthenticatedRequest } from '../../middlewares/auth.js';
-import { WorkAreaService } from './work-area.service.js';
-import { sendResponse } from '../../utils/response.js';
+import { AppError } from '../../errors/AppError.js';
 
-export const setWorkArea = async (
-  req: AuthenticatedRequest,
-  res: Response,
-  next: NextFunction
-): Promise<void> => {
-  try {
-    const traderId = req.user?.userId || 'dummy_id';
-    const { date, areaLabel } = req.body;
-    const result = await WorkAreaService.setWorkArea(traderId, date, areaLabel);
-
-    sendResponse(res, {
-      success: true,
-      statusCode: 200,
-      message: 'Work area set successfully',
-      data: result,
-    });
-  } catch (error) {
-    next(error);
+const setWorkArea = catchAsync(async (req: AuthenticatedRequest, res) => {
+  const traderId = req.user?.userId;
+  if (!traderId) {
+    throw new AppError('Unauthorized: Please log in', 401);
   }
-};
 
-export const getWorkArea = async (
-  req: AuthenticatedRequest,
-  res: Response,
-  next: NextFunction
-): Promise<void> => {
-  try {
-    const traderId = req.user?.userId || 'dummy_id';
-    const date = req.query.date as string;
-    const result = await WorkAreaService.getWorkArea(traderId, date);
+  const result = await WorkAreaServices.setWorkArea(traderId, req.body);
 
-    sendResponse(res, {
-      success: true,
-      statusCode: 200,
-      message: 'Work area retrieved successfully',
-      data: result,
-    });
-  } catch (error) {
-    next(error);
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: 'Daily work area saved successfully',
+    data: result,
+  });
+});
+
+const getWorkArea = catchAsync(async (req: AuthenticatedRequest, res) => {
+  const traderId = req.user?.userId;
+  if (!traderId) {
+    throw new AppError('Unauthorized: Please log in', 401);
   }
+
+  const date = String(req.params.date);
+  const result = await WorkAreaServices.getWorkArea(traderId, date);
+
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: result
+      ? 'Work area retrieved successfully'
+      : 'No work area configured for this date',
+    data: result,
+  });
+});
+
+const getAllWorkAreas = catchAsync(async (req: AuthenticatedRequest, res) => {
+  const traderId = req.user?.userId;
+  if (!traderId) {
+    throw new AppError('Unauthorized: Please log in', 401);
+  }
+
+  const result = await WorkAreaServices.getAllWorkAreas(traderId);
+
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: 'All scheduled work areas retrieved successfully',
+    data: result,
+  });
+});
+
+const deleteWorkArea = catchAsync(async (req: AuthenticatedRequest, res) => {
+  const traderId = req.user?.userId;
+  if (!traderId) {
+    throw new AppError('Unauthorized: Please log in', 401);
+  }
+
+  const date = String(req.params.date);
+  await WorkAreaServices.deleteWorkArea(traderId, date);
+
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: 'Work area deleted successfully for date: ' + date,
+  });
+});
+
+export const WorkAreaControllers = {
+  setWorkArea,
+  getWorkArea,
+  getAllWorkAreas,
+  deleteWorkArea,
 };
