@@ -1,8 +1,9 @@
 import { Router } from 'express';
-import { sendWebchatMessage } from './webchat.controller.js';
+import { WebchatControllers } from './webchat.controller.js';
 
 const router = Router();
 
-router.post('/message', sendWebchatMessage);
+router.post('/message', WebchatControllers.sendWebchatMessage);
 
+export const WebchatRoutes = router;
 export const webchatRoutes = router;

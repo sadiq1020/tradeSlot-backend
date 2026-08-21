@@ -1,9 +1,13 @@
 import { Router } from 'express';
-import { getCustomers } from './customer.controller.js';
+import { CustomerControllers } from './customer.controller.js';
 import { requireAuth } from '../../middlewares/auth.js';
 
 const router = Router();
 
-router.get('/', requireAuth, getCustomers);
+// Protect customer management routes
+router.use(requireAuth);
 
-export const customerRoutes = router;
+router.get('/', CustomerControllers.getAllCustomers);
+router.get('/:id', CustomerControllers.getCustomerById);
+
+export const CustomerRoutes = router;

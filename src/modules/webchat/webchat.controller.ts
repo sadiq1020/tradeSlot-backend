@@ -1,19 +1,19 @@
-import type { Request, Response, NextFunction } from 'express';
-import { WebchatService } from './webchat.service.js';
-import { sendResponse } from '../../utils/response.js';
+import { catchAsync } from '../../utils/catchAsync.js';
+import { sendResponse } from '../../utils/sendResponse.js';
+import { WebchatServices } from './webchat.service.js';
 
-export const sendWebchatMessage = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-  try {
-    const { senderId, message, customerId } = req.body;
-    const result = await WebchatService.handleMessage({ senderId, message, customerId });
+const sendWebchatMessage = catchAsync(async (req, res) => {
+  const { senderId, message, name, email } = req.body;
+  const result = await WebchatServices.handleMessage({ senderId, message, name, email });
 
-    sendResponse(res, {
-      success: true,
-      statusCode: 200,
-      message: 'Message processed',
-      data: result,
-    });
-  } catch (error) {
-    next(error);
-  }
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: 'Webchat message processed successfully',
+    data: result,
+  });
+});
+
+export const WebchatControllers = {
+  sendWebchatMessage,
 };

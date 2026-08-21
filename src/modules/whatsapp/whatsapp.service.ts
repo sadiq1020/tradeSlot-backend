@@ -1,27 +1,28 @@
-import { BookingIntakeService } from '../channel/booking-intake.service.js';
-import type { NormalizedMessage } from '../../types/index.js';
+import { BookingIntakeServices } from '../channel/booking-intake.service.js';
+import type { INormalizedMessage } from '../channel/channel.interface.js';
 
-export class WhatsAppService {
-  /**
-   * Normalize incoming WhatsApp webhook payload into standard message format
-   */
-  public static normalizePayload(body: Record<string, unknown>): NormalizedMessage {
-    return {
-      sender: (body?.from as string) || 'whatsapp_user',
-      channel: 'WHATSAPP',
-      content: (body?.text as string) || 'Hello from WhatsApp',
-      timestamp: new Date(),
-      rawPayload: body,
-    };
-  }
+const normalizePayload = (body: Record<string, unknown>): INormalizedMessage => {
+  return {
+    sender: (body?.from as string) || '+447123456789',
+    channel: 'WHATSAPP',
+    content: (body?.text as string) || 'Hello from WhatsApp',
+    timestamp: new Date(),
+    rawPayload: body,
+  };
+};
 
-  public static async handleIncomingMessage(payload: Record<string, unknown>) {
-    const normalized = this.normalizePayload(payload);
-    return BookingIntakeService.processIncomingMessage(normalized);
-  }
+const handleIncomingMessage = async (payload: Record<string, unknown>) => {
+  const normalized = normalizePayload(payload);
+  return BookingIntakeServices.processIncomingMessage(normalized);
+};
 
-  public static async sendMessage(to: string, text: string) {
-    console.log(`[WhatsAppService] Sending WhatsApp message to ${to}: ${text}`);
-    return { success: true };
-  }
-}
+const sendMessage = async (to: string, text: string) => {
+  console.log(`[WhatsAppService] Sending WhatsApp message to ${to}: ${text}`);
+  return { success: true };
+};
+
+export const WhatsAppServices = {
+  normalizePayload,
+  handleIncomingMessage,
+  sendMessage,
+};

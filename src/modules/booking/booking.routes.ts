@@ -1,9 +1,11 @@
 import { Router } from 'express';
-import { getBookings } from './booking.controller.js';
+import { BookingControllers } from './booking.controller.js';
 import { requireAuth } from '../../middlewares/auth.js';
 
 const router = Router();
 
-router.get('/', requireAuth, getBookings);
+router.use(requireAuth);
+router.get('/', BookingControllers.getBookings);
 
+export const BookingRoutes = router;
 export const bookingRoutes = router;

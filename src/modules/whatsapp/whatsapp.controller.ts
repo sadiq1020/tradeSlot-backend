@@ -1,9 +1,10 @@
-import type { Request, Response, NextFunction } from 'express';
-import { WhatsAppService } from './whatsapp.service.js';
+import type { Request, Response } from 'express';
+import { catchAsync } from '../../utils/catchAsync.js';
+import { sendResponse } from '../../utils/sendResponse.js';
+import { WhatsAppServices } from './whatsapp.service.js';
 import { config } from '../../config/index.js';
-import { sendResponse } from '../../utils/response.js';
 
-export const verifyWebhook = (req: Request, res: Response): void => {
+const verifyWebhook = (req: Request, res: Response): void => {
   const mode = req.query['hub.mode'];
   const token = req.query['hub.verify_token'];
   const challenge = req.query['hub.challenge'];
@@ -15,16 +16,18 @@ export const verifyWebhook = (req: Request, res: Response): void => {
   }
 };
 
-export const handleWebhook = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-  try {
-    const result = await WhatsAppService.handleIncomingMessage(req.body);
-    sendResponse(res, {
-      success: true,
-      statusCode: 200,
-      message: 'WhatsApp webhook processed',
-      data: result,
-    });
-  } catch (error) {
-    next(error);
-  }
+const handleWebhook = catchAsync(async (req, res) => {
+  const result = await WhatsAppServices.handleIncomingMessage(req.body);
+
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: 'WhatsApp webhook processed successfully',
+    data: result,
+  });
+});
+
+export const WhatsAppControllers = {
+  verifyWebhook,
+  handleWebhook,
 };

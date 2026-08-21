@@ -1,17 +1,36 @@
-import type { Request, Response, NextFunction } from 'express';
-import { CustomerService } from './customer.service.js';
-import { sendResponse } from '../../utils/response.js';
+import { catchAsync } from '../../utils/catchAsync.js';
+import { sendResponse } from '../../utils/sendResponse.js';
+import { CustomerServices } from './customer.service.js';
+import { AppError } from '../../errors/AppError.js';
 
-export const getCustomers = async (_req: Request, res: Response, next: NextFunction): Promise<void> => {
-  try {
-    const customers = await CustomerService.listCustomers();
-    sendResponse(res, {
-      success: true,
-      statusCode: 200,
-      message: 'Customers fetched successfully',
-      data: customers,
-    });
-  } catch (error) {
-    next(error);
+const getAllCustomers = catchAsync(async (_req, res) => {
+  const result = await CustomerServices.getAllCustomers();
+
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: 'Customers retrieved successfully',
+    data: result,
+  });
+});
+
+const getCustomerById = catchAsync(async (req, res) => {
+  const id = String(req.params.id);
+  const result = await CustomerServices.getCustomerById(id);
+
+  if (!result) {
+    throw new AppError('Customer not found', 404);
   }
+
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: 'Customer details retrieved successfully',
+    data: result,
+  });
+});
+
+export const CustomerControllers = {
+  getAllCustomers,
+  getCustomerById,
 };
