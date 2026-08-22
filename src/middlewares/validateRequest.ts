@@ -9,11 +9,19 @@ export const validateRequest = (schema: ZodTypeAny) => {
         query: req.query,
         params: req.params,
         cookies: req.cookies,
-      })) as { body?: unknown; query?: unknown; params?: unknown };
+      })) as {
+        body?: unknown;
+        query?: Record<string, unknown>;
+        params?: Record<string, unknown>;
+      };
 
       if (parsed.body) req.body = parsed.body;
-      if (parsed.query) req.query = parsed.query as Request['query'];
-      if (parsed.params) req.params = parsed.params as Request['params'];
+      if (parsed.query && typeof req.query === 'object') {
+        Object.assign(req.query, parsed.query);
+      }
+      if (parsed.params && typeof req.params === 'object') {
+        Object.assign(req.params, parsed.params);
+      }
 
       next();
     } catch (error) {
