@@ -8,7 +8,7 @@ import { BookingRoutes } from '../modules/booking/booking.routes.js';
 import { BillingRoutes } from '../modules/billing/billing.routes.js';
 import { WhatsAppRoutes } from '../modules/whatsapp/whatsapp.routes.js';
 import { WebchatRoutes } from '../modules/webchat/webchat.routes.js';
-import { paymentRoutes } from '../modules/payment/payment.routes.js';
+import { PaymentRoutes } from '../modules/payment/payment.routes.js';
 
 const router = Router();
 
@@ -22,7 +22,7 @@ const moduleRoutes = [
   { path: '/billing', route: BillingRoutes },
   { path: '/whatsapp', route: WhatsAppRoutes },
   { path: '/webchat', route: WebchatRoutes },
-  { path: '/payments', route: paymentRoutes },
+  { path: '/payments', route: PaymentRoutes },
 ];
 
 moduleRoutes.forEach((item) => {
