@@ -5,6 +5,7 @@ import { WorkAreaRoutes } from '../modules/work-area/work-area.routes.js';
 import { ChannelRoutes } from '../modules/channel/channel.routes.js';
 import { CustomerRoutes } from '../modules/customer/customer.routes.js';
 import { BookingRoutes } from '../modules/booking/booking.routes.js';
+import { BillingRoutes } from '../modules/billing/billing.routes.js';
 import { WhatsAppRoutes } from '../modules/whatsapp/whatsapp.routes.js';
 import { WebchatRoutes } from '../modules/webchat/webchat.routes.js';
 import { paymentRoutes } from '../modules/payment/payment.routes.js';
@@ -18,6 +19,7 @@ const moduleRoutes = [
   { path: '/channels', route: ChannelRoutes },
   { path: '/customers', route: CustomerRoutes },
   { path: '/bookings', route: BookingRoutes },
+  { path: '/billing', route: BillingRoutes },
   { path: '/whatsapp', route: WhatsAppRoutes },
   { path: '/webchat', route: WebchatRoutes },
   { path: '/payments', route: paymentRoutes },
