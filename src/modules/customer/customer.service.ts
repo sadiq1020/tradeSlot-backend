@@ -1,5 +1,12 @@
 import prisma from '../../lib/prisma.js';
 import type { Channel } from '@prisma/client';
+import { AppError } from '../../errors/AppError.js';
+
+interface ICreateCustomerInput {
+  name: string;
+  phone?: string;
+  email?: string;
+}
 
 interface IFindOrCreateCustomerParams {
   sender: string;
@@ -7,6 +14,28 @@ interface IFindOrCreateCustomerParams {
   name?: string;
   email?: string;
 }
+
+const createCustomer = async (payload: ICreateCustomerInput) => {
+  const normalizedPhone = payload.phone?.trim();
+  const normalizedEmail = payload.email?.toLowerCase().trim();
+
+  if (normalizedPhone) {
+    const existingByPhone = await prisma.customer.findUnique({
+      where: { phone: normalizedPhone },
+    });
+    if (existingByPhone) {
+      throw new AppError('Customer with this phone number already exists', 409);
+    }
+  }
+
+  return prisma.customer.create({
+    data: {
+      name: payload.name.trim(),
+      phone: normalizedPhone || null,
+      email: normalizedEmail || null,
+    },
+  });
+};
 
 const findOrCreateCustomer = async ({
   sender,
@@ -113,6 +142,7 @@ const getCustomerById = async (id: string) => {
 };
 
 export const CustomerServices = {
+  createCustomer,
   findOrCreateCustomer,
   getAllCustomers,
   getCustomerById,

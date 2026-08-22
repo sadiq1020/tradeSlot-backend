@@ -3,6 +3,17 @@ import { sendResponse } from '../../utils/sendResponse.js';
 import { CustomerServices } from './customer.service.js';
 import { AppError } from '../../errors/AppError.js';
 
+const createCustomer = catchAsync(async (req, res) => {
+  const result = await CustomerServices.createCustomer(req.body);
+
+  sendResponse(res, {
+    statusCode: 201,
+    success: true,
+    message: 'Customer created successfully',
+    data: result,
+  });
+});
+
 const getAllCustomers = catchAsync(async (_req, res) => {
   const result = await CustomerServices.getAllCustomers();
 
@@ -31,6 +42,7 @@ const getCustomerById = catchAsync(async (req, res) => {
 });
 
 export const CustomerControllers = {
+  createCustomer,
   getAllCustomers,
   getCustomerById,
 };
