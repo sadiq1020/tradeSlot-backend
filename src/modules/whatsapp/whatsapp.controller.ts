@@ -27,7 +27,20 @@ const handleWebhook = catchAsync(async (req, res) => {
   });
 });
 
+const sendMessage = catchAsync(async (req, res) => {
+  const { to, text } = req.body;
+  const result = await WhatsAppServices.sendMessage(to, text);
+
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: 'WhatsApp message dispatched successfully',
+    data: result,
+  });
+});
+
 export const WhatsAppControllers = {
   verifyWebhook,
   handleWebhook,
+  sendMessage,
 };
