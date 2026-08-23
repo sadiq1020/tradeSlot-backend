@@ -25,4 +25,3 @@ router.post(
 );
 
 export const PaymentRoutes = router;
-export const paymentRoutes = router;

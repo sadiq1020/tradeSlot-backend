@@ -11,4 +11,3 @@ router.get('/config', BillingControllers.getBillingConfig);
 router.get('/calculate/:bookingId', requireAuth, BillingControllers.calculateBookingFee);
 
 export const BillingRoutes = router;
-export const billingRoutes = router;

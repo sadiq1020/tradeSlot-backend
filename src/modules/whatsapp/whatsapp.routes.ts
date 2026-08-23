@@ -7,4 +7,3 @@ router.get('/webhook', WhatsAppControllers.verifyWebhook);
 router.post('/webhook', WhatsAppControllers.handleWebhook);
 
 export const WhatsAppRoutes = router;
-export const whatsappRoutes = router;
