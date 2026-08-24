@@ -10,6 +10,7 @@ import type { Booking, BookingStatus } from '@prisma/client';
 import prisma from '../../lib/prisma.js';
 import { AppError } from '../../errors/AppError.js';
 import { config } from '../../config/index.js';
+import { PaymentServices } from '../payment/payment.service.js';
 import type {
   ICreateBookingPayload,
   IAvailabilityQuery,
@@ -392,6 +393,21 @@ const processBookingRequest = async (data: IBookingProcessInput) => {
         bufferMinutes: 30,
       });
 
+      let paymentLink = `${config.clientUrl}/booking/pay/${booking.id}`;
+      try {
+        const traderObj = await prisma.trader.findUnique({ where: { id: traderId } });
+        if (traderObj?.stripeAccountId) {
+          const checkout = await PaymentServices.createCheckoutSession({
+            bookingId: booking.id,
+          });
+          if (checkout.checkoutUrl) {
+            paymentLink = checkout.checkoutUrl;
+          }
+        }
+      } catch (err: any) {
+        console.log('[Stripe Link Notice]:', err.message);
+      }
+
       const customer = await prisma.customer.findUnique({
         where: { id: data.customerId },
       });
@@ -401,8 +417,9 @@ const processBookingRequest = async (data: IBookingProcessInput) => {
       return {
         reply: `Great news! Your booking (#${booking.id.slice(
           -6
-        )}) for ${targetDateStr} at ${formattedTime} is placed. Next step: complete payment to confirm your booking.`,
+        )}) for ${targetDateStr} at ${formattedTime} is placed.\n\n💳 Complete your deposit payment to confirm your booking:\n${paymentLink}`,
         bookingId: booking.id,
+        checkoutUrl: paymentLink,
         booking: {
           id: booking.id,
           customerName: customer?.name || 'Customer',
