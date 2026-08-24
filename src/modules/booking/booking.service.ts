@@ -1,18 +1,15 @@
+import * as chrono from 'chrono-node';
 import {
   addMinutes,
   subMinutes,
   startOfDay,
-  endOfDay,
-  setHours,
-  setMinutes,
   format,
-  isBefore,
-  isAfter,
   parseISO,
 } from 'date-fns';
 import type { Booking, BookingStatus } from '@prisma/client';
 import prisma from '../../lib/prisma.js';
 import { AppError } from '../../errors/AppError.js';
+import { config } from '../../config/index.js';
 import type {
   ICreateBookingPayload,
   IAvailabilityQuery,
@@ -25,6 +22,42 @@ import type { INormalizedMessage } from '../channel/channel.interface.js';
 interface IBookingProcessInput extends INormalizedMessage {
   customerId: string;
 }
+
+interface IConversationSession {
+  lastQueriedDate?: string; // 'YYYY-MM-DD'
+  lastWorkArea?: string | null;
+  updatedAt: Date;
+}
+
+// In-memory conversation state for multi-turn chatbot sessions
+const sessionStore = new Map<string, IConversationSession>();
+
+const getSession = (key: string): IConversationSession => {
+  return sessionStore.get(key) || { updatedAt: new Date() };
+};
+
+const setSession = (keys: (string | undefined)[], data: Partial<IConversationSession>) => {
+  const validKeys = keys.filter((k): k is string => !!k);
+  if (validKeys.length === 0) return;
+
+  const existing = getSession(validKeys[0]);
+  const updated: IConversationSession = {
+    ...existing,
+    ...data,
+    updatedAt: new Date(),
+  };
+
+  for (const k of validKeys) {
+    sessionStore.set(k, updated);
+  }
+};
+
+// Helper: Format UTC time as HH:mm
+const formatTimeUtc = (d: Date): string => {
+  const h = String(d.getUTCHours()).padStart(2, '0');
+  const m = String(d.getUTCMinutes()).padStart(2, '0');
+  return `${h}:${m}`;
+};
 
 // Helper: retrieve the default trader (first trader in system)
 const getDefaultTraderId = async (): Promise<string> => {
@@ -51,36 +84,39 @@ const checkSlotAvailability = async ({
   bufferMinutes?: number;
   excludeBookingId?: string;
 }): Promise<{ isAvailable: boolean; conflictingBooking?: Booking; reason?: string }> => {
-  if (isAfter(slotStart, slotEnd) || slotStart.getTime() === slotEnd.getTime()) {
+  if (slotStart.getTime() >= slotEnd.getTime()) {
     return { isAvailable: false, reason: 'Slot start time must be before end time' };
   }
 
-  // Fetch all active bookings for this trader on that date
-  const dayStart = startOfDay(slotStart);
-  const dayEnd = endOfDay(slotStart);
+  const bufferMs = bufferMinutes * 60 * 1000;
+  const reqStartMs = slotStart.getTime();
+  const reqEndMs = slotEnd.getTime();
+
+  // Search for bookings within 24 hours around requested slot
+  const windowStart = subMinutes(slotStart, 24 * 60);
+  const windowEnd = addMinutes(slotEnd, 24 * 60);
 
   const existingBookings = await prisma.booking.findMany({
     where: {
       traderId,
       status: { in: ['PENDING', 'CONFIRMED'] },
-      slotStart: { gte: subMinutes(dayStart, 180), lte: addMinutes(dayEnd, 180) },
+      slotStart: { gte: windowStart, lte: windowEnd },
       ...(excludeBookingId ? { id: { not: excludeBookingId } } : {}),
     },
   });
 
   for (const booking of existingBookings) {
-    // A conflict occurs if requested slot overlaps with existing booking plus buffer window
-    const blockedStart = subMinutes(booking.slotStart, bufferMinutes);
-    const blockedEnd = addMinutes(booking.slotEnd, bufferMinutes);
+    const existStartMs = new Date(booking.slotStart).getTime();
+    const existEndMs = new Date(booking.slotEnd).getTime();
 
-    // Overlap condition: requested.start < blocked.end AND requested.end > blocked.start
-    const hasOverlap = isBefore(slotStart, blockedEnd) && isAfter(slotEnd, blockedStart);
+    // Symmetrical two-way interval overlap check with buffer:
+    // (A_start < B_end + buffer) AND (A_end + buffer > B_start)
+    const hasOverlap =
+      reqStartMs < existEndMs + bufferMs &&
+      reqEndMs + bufferMs > existStartMs;
 
     if (hasOverlap) {
-      const formattedConflict = `${format(booking.slotStart, 'HH:mm')} - ${format(
-        booking.slotEnd,
-        'HH:mm'
-      )}`;
+      const formattedConflict = `${formatTimeUtc(booking.slotStart)} - ${formatTimeUtc(booking.slotEnd)}`;
       return {
         isAvailable: false,
         conflictingBooking: booking,
@@ -96,7 +132,7 @@ const checkSlotAvailability = async ({
 const getAvailableSlots = async (query: IAvailabilityQuery): Promise<IAvailabilityResponse> => {
   const traderId = query.traderId || (await getDefaultTraderId());
   const [year, month, day] = query.date.split('-').map(Number);
-  const targetDate = new Date(Date.UTC(year, month - 1, day));
+  const targetDateUtc = new Date(Date.UTC(year, month - 1, day));
 
   const jobDurationMinutes = query.durationMinutes || 60;
   const bufferMinutes = query.bufferMinutes !== undefined ? query.bufferMinutes : 30;
@@ -107,21 +143,21 @@ const getAvailableSlots = async (query: IAvailabilityQuery): Promise<IAvailabili
     where: {
       traderId_date: {
         traderId,
-        date: targetDate,
+        date: targetDateUtc,
       },
     },
   });
 
-  // Default Working Hours: 08:00 AM to 06:00 PM (18:00)
-  const workDayStartHour = 8;
-  const workDayEndHour = 18;
-
-  let currentSlotStart = setMinutes(setHours(startOfDay(targetDate), workDayStartHour), 0);
-  const workDayEnd = setMinutes(setHours(startOfDay(targetDate), workDayEndHour), 0);
+  // Working Hours: 08:00 to 18:00 UTC
+  const startHour = 8;
+  const endHour = 18;
 
   const slots: ISlot[] = [];
+  let currentHour = startHour;
+  let currentMin = 0;
 
-  while (isBefore(addMinutes(currentSlotStart, jobDurationMinutes), addMinutes(workDayEnd, 1))) {
+  while (currentHour * 60 + currentMin + jobDurationMinutes <= endHour * 60) {
+    const currentSlotStart = new Date(Date.UTC(year, month - 1, day, currentHour, currentMin, 0));
     const slotEnd = addMinutes(currentSlotStart, jobDurationMinutes);
 
     const availability = await checkSlotAvailability({
@@ -134,14 +170,16 @@ const getAvailableSlots = async (query: IAvailabilityQuery): Promise<IAvailabili
     slots.push({
       slotStart: currentSlotStart.toISOString(),
       slotEnd: slotEnd.toISOString(),
-      formattedStart: format(currentSlotStart, 'HH:mm'),
-      formattedEnd: format(slotEnd, 'HH:mm'),
+      formattedStart: formatTimeUtc(currentSlotStart),
+      formattedEnd: formatTimeUtc(slotEnd),
       isAvailable: availability.isAvailable,
       ...(availability.reason && { conflictingReason: availability.reason }),
     });
 
     // Advance to next slot with buffer
-    currentSlotStart = addMinutes(currentSlotStart, slotIntervalMinutes);
+    const nextTotalMin = currentHour * 60 + currentMin + slotIntervalMinutes;
+    currentHour = Math.floor(nextTotalMin / 60);
+    currentMin = nextTotalMin % 60;
   }
 
   return {
@@ -231,23 +269,109 @@ const createBooking = async (payload: ICreateBookingPayload): Promise<Booking> =
   return booking;
 };
 
-// Channel-agnostic booking request processor
+// Helper: Natural language date and time extraction
+const extractDateTimeFromText = (
+  text: string,
+  fallbackDate?: string
+): {
+  targetDateStr: string;
+  hasExplicitDate: boolean;
+  time?: { hours: number; minutes: number; formatted: string };
+} => {
+  const normalizedText = text.trim();
+
+  // 1. Check explicit ISO YYYY-MM-DD
+  const isoDateMatch = normalizedText.match(/\b(\d{4}-\d{2}-\d{2})\b/);
+
+  // 2. Check time regex (e.g. "09:30 - 10:30", "09:30", "14:00", "2pm", "2:30 pm")
+  let extractedTime: { hours: number; minutes: number; formatted: string } | undefined;
+
+  const timeRangeMatch = normalizedText.match(/\b([01]?[0-9]|2[0-3]):([0-5][0-9])\b/);
+  const ampmMatch = normalizedText.match(/\b(\d{1,2})(?::([0-5][0-9]))?\s*(am|pm)\b/i);
+
+  if (timeRangeMatch) {
+    const hours = parseInt(timeRangeMatch[1], 10);
+    const minutes = parseInt(timeRangeMatch[2], 10);
+    extractedTime = {
+      hours,
+      minutes,
+      formatted: `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`,
+    };
+  } else if (ampmMatch) {
+    let hours = parseInt(ampmMatch[1], 10);
+    const minutes = ampmMatch[2] ? parseInt(ampmMatch[2], 10) : 0;
+    const period = ampmMatch[3].toLowerCase();
+
+    if (period === 'pm' && hours < 12) hours += 12;
+    if (period === 'am' && hours === 12) hours = 0;
+
+    extractedTime = {
+      hours,
+      minutes,
+      formatted: `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`,
+    };
+  }
+
+  // 3. Chrono Natural Language Parsing for dates
+  const chronoResults = chrono.parse(normalizedText, new Date());
+  let targetDateStr = fallbackDate || format(new Date(), 'yyyy-MM-dd');
+  let hasExplicitDate = false;
+
+  if (isoDateMatch) {
+    targetDateStr = isoDateMatch[1];
+    hasExplicitDate = true;
+  } else if (chronoResults.length > 0) {
+    const firstResult = chronoResults[0];
+    const isCertainDay = firstResult.start.isCertain('day');
+    const isCertainMonth = firstResult.start.isCertain('month');
+
+    if (isCertainDay || isCertainMonth) {
+      const parsedDate = firstResult.start.date();
+      targetDateStr = format(parsedDate, 'yyyy-MM-dd');
+      hasExplicitDate = true;
+    }
+
+    if (!extractedTime && firstResult.start.isCertain('hour')) {
+      const hours = firstResult.start.get('hour') || 0;
+      const minutes = firstResult.start.get('minute') || 0;
+      extractedTime = {
+        hours,
+        minutes,
+        formatted: `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`,
+      };
+    }
+  }
+
+  return {
+    targetDateStr,
+    hasExplicitDate,
+    time: extractedTime,
+  };
+};
+
+// Channel-agnostic booking request processor with multi-turn conversation memory
 const processBookingRequest = async (data: IBookingProcessInput) => {
   const traderId = await getDefaultTraderId();
   const text = data.content.trim();
 
-  // Check if customer is requesting a specific date (e.g. YYYY-MM-DD or specific time)
-  const dateMatch = text.match(/\b(\d{4}-\d{2}-\d{2})\b/);
-  const targetDateStr = dateMatch ? dateMatch[1] : format(new Date(), 'yyyy-MM-dd');
+  // Retrieve existing conversation state for multi-turn context
+  const session = getSession(data.customerId).lastQueriedDate
+    ? getSession(data.customerId)
+    : getSession(data.sender);
 
-  // Check if text has a time pattern (e.g. "14:00" or "2pm" or "10:30")
-  const timeMatch = text.match(/\b([01]?[0-9]|2[0-3]):([0-5][0-9])\b/);
+  const fallbackDate = session.lastQueriedDate;
+  const parsed = extractDateTimeFromText(text, fallbackDate);
+  const targetDateStr = parsed.targetDateStr;
 
-  if (dateMatch && timeMatch) {
-    const hours = parseInt(timeMatch[1], 10);
-    const minutes = parseInt(timeMatch[2], 10);
+  // Save current active date in conversation context
+  setSession([data.customerId, data.sender], { lastQueriedDate: targetDateStr });
+
+  // 1. If a specific time is requested (e.g. "09:30" or "09:30 - 10:30" or "2pm")
+  if (parsed.time) {
     const [year, month, day] = targetDateStr.split('-').map(Number);
-    const requestedSlotStart = new Date(Date.UTC(year, month - 1, day, hours, minutes));
+    const requestedSlotStart = new Date(
+      Date.UTC(year, month - 1, day, parsed.time.hours, parsed.time.minutes, 0)
+    );
     const requestedSlotEnd = addMinutes(requestedSlotStart, 60);
 
     const availability = await checkSlotAvailability({
@@ -268,15 +392,35 @@ const processBookingRequest = async (data: IBookingProcessInput) => {
         bufferMinutes: 30,
       });
 
+      const customer = await prisma.customer.findUnique({
+        where: { id: data.customerId },
+      });
+
+      const formattedTime = parsed.time.formatted;
+
       return {
-        reply: `Great news! Your requested slot on ${targetDateStr} at ${timeMatch[0]} is available. We have placed a provisional booking (#${booking.id.slice(
+        reply: `Great news! Your booking (#${booking.id.slice(
           -6
-        )}) for you. Next step: complete payment to confirm your booking.`,
+        )}) for ${targetDateStr} at ${formattedTime} is placed. Next step: complete payment to confirm your booking.`,
         bookingId: booking.id,
+        booking: {
+          id: booking.id,
+          customerName: customer?.name || 'Customer',
+          customerPhone: customer?.phone || null,
+          customerEmail: customer?.email || null,
+          startTime: booking.slotStart.toISOString(),
+          endTime: booking.slotEnd.toISOString(),
+          date: targetDateStr,
+          amount: config.stripe.jobFlatFeeCents,
+          bookingFee: config.stripe.jobFlatFeeCents,
+          fee: config.stripe.jobFlatFeeCents,
+          status: booking.status,
+          channel: data.channel,
+        },
         slot: {
           date: targetDateStr,
-          slotStart: booking.slotStart,
-          slotEnd: booking.slotEnd,
+          slotStart: booking.slotStart.toISOString(),
+          slotEnd: booking.slotEnd.toISOString(),
           bufferMinutes: booking.bufferMinutes,
         },
         status: booking.status,
@@ -289,7 +433,7 @@ const processBookingRequest = async (data: IBookingProcessInput) => {
         .join(', ');
 
       return {
-        reply: `Sorry, ${timeMatch[0]} on ${targetDateStr} is unavailable (${availability.reason}). Available alternative slots for that date: ${
+        reply: `Sorry, ${parsed.time.formatted} on ${targetDateStr} is unavailable (${availability.reason}). Available alternative slots: ${
           availableOnly || 'None left for this date'
         }.`,
         availableAlternatives: openSlots.slots.filter((s) => s.isAvailable),
@@ -297,8 +441,35 @@ const processBookingRequest = async (data: IBookingProcessInput) => {
     }
   }
 
-  // Default: Return available slots for the date
+  // 2. Date inquiry / General slot list inquiry
   const openSlots = await getAvailableSlots({ traderId, date: targetDateStr });
+
+  // If no work area is set for this date, inform customer and suggest active scheduled dates
+  if (!openSlots.workArea) {
+    const upcomingWorkAreas = await prisma.workArea.findMany({
+      where: {
+        traderId,
+        date: { gte: startOfDay(new Date()) },
+      },
+      orderBy: { date: 'asc' },
+      take: 4,
+    });
+
+    if (upcomingWorkAreas.length > 0) {
+      const scheduledList = upcomingWorkAreas
+        .map((wa) => `${format(wa.date, 'yyyy-MM-dd')} (${wa.areaLabel})`)
+        .join(', ');
+
+      return {
+        reply: `The trader has not scheduled a service zone for ${targetDateStr} yet. Currently active scheduled dates and zones: ${scheduledList}. Which date would you like to check?`,
+        activeWorkAreas: upcomingWorkAreas.map((wa) => ({
+          date: format(wa.date, 'yyyy-MM-dd'),
+          workArea: wa.areaLabel,
+        })),
+      };
+    }
+  }
+
   const availableSlotsList = openSlots.slots
     .filter((s) => s.isAvailable)
     .map((s) => `${s.formattedStart} - ${s.formattedEnd}`)
@@ -310,7 +481,7 @@ const processBookingRequest = async (data: IBookingProcessInput) => {
   return {
     reply: `Hello! For ${targetDateStr}${workAreaNotice}, here are some available slots: ${
       availableSlotsList || 'Fully booked'
-    }. Reply with your preferred date & time (e.g. "${targetDateStr} 14:00") to book.`,
+    }. Reply with your preferred time (e.g. "09:30" or "${targetDateStr} 14:00") to book.`,
     availableSlots: openSlots.slots.filter((s) => s.isAvailable),
     workArea: openSlots.workArea,
   };
@@ -390,10 +561,11 @@ const listBookings = async (filters: IBookingFilter = {}) => {
 
   if (filters.date) {
     const [year, month, day] = filters.date.split('-').map(Number);
-    const start = new Date(Date.UTC(year, month - 1, day));
+    const start = new Date(Date.UTC(year, month - 1, day, 0, 0, 0));
+    const end = new Date(Date.UTC(year, month - 1, day, 23, 59, 59, 999));
     whereClause.slotStart = {
-      gte: startOfDay(start),
-      lte: endOfDay(start),
+      gte: start,
+      lte: end,
     };
   }
 

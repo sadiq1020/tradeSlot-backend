@@ -45,7 +45,8 @@ const processIncomingMessage = async (message: INormalizedMessage): Promise<IInt
     channel: message.channel,
     sender: message.sender,
     reply: bookingResult.reply,
-    booking: bookingResult,
+    booking: (bookingResult as any).booking || bookingResult,
+    bookingId: (bookingResult as any).bookingId,
   };
 };
 

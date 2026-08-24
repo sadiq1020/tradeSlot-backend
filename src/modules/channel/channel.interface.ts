@@ -17,5 +17,6 @@ export interface IIntakeResult {
   sender: string;
   reply: string;
   booking?: unknown;
+  bookingId?: string;
   checkoutUrl?: string;
 }
