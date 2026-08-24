@@ -487,12 +487,51 @@ const processBookingRequest = async (data: IBookingProcessInput) => {
   };
 };
 
+// Helper to enrich booking responses with normalized payment and status information
+const formatBookingResponse = <T extends Record<string, any>>(booking: T): T & {
+  paymentStatus: string;
+  amount: number;
+  fee: number;
+  bookingFee: number;
+  platformFee: number;
+  stripePaymentIntentId: string | null;
+} => {
+  if (!booking) return booking as any;
+  const paymentStatus = booking.payment
+    ? booking.payment.status === 'SUCCEEDED'
+      ? 'PAID'
+      : booking.payment.status
+    : 'UNPAID';
+
+  const amount = booking.payment?.amount
+    ? booking.payment.amount >= 100
+      ? Math.round(booking.payment.amount / 100)
+      : booking.payment.amount
+    : 50;
+
+  const platformFee = booking.payment?.applicationFeeAmount
+    ? booking.payment.applicationFeeAmount >= 100
+      ? Math.round(booking.payment.applicationFeeAmount / 100)
+      : booking.payment.applicationFeeAmount
+    : 5;
+
+  return {
+    ...booking,
+    paymentStatus,
+    amount,
+    fee: amount,
+    bookingFee: amount,
+    platformFee,
+    stripePaymentIntentId: booking.payment?.stripePaymentIntentId || null,
+  };
+};
+
 // Update booking status
 const updateBookingStatus = async (
   bookingId: string,
   status: BookingStatus,
   traderId?: string
-): Promise<Booking> => {
+) => {
   const existing = await prisma.booking.findUnique({
     where: { id: bookingId },
   });
@@ -514,7 +553,7 @@ const updateBookingStatus = async (
     throw new AppError('Cancelled bookings cannot be reactivated', 400);
   }
 
-  return prisma.booking.update({
+  const updated = await prisma.booking.update({
     where: { id: bookingId },
     data: { status },
     include: {
@@ -522,6 +561,8 @@ const updateBookingStatus = async (
       payment: true,
     },
   });
+
+  return formatBookingResponse(updated);
 };
 
 const getBookingById = async (bookingId: string, traderId?: string) => {
@@ -544,7 +585,7 @@ const getBookingById = async (bookingId: string, traderId?: string) => {
     throw new AppError('Unauthorized', 403);
   }
 
-  return booking;
+  return formatBookingResponse(booking);
 };
 
 const listBookings = async (filters: IBookingFilter = {}) => {
@@ -569,7 +610,7 @@ const listBookings = async (filters: IBookingFilter = {}) => {
     };
   }
 
-  return prisma.booking.findMany({
+  const bookings = await prisma.booking.findMany({
     where: whereClause,
     include: {
       customer: true,
@@ -577,6 +618,8 @@ const listBookings = async (filters: IBookingFilter = {}) => {
     },
     orderBy: { slotStart: 'asc' },
   });
+
+  return bookings.map(formatBookingResponse);
 };
 
 export const BookingServices = {

@@ -253,7 +253,7 @@ const handleWebhookEvent = async (rawBody: Buffer | string, signature?: string) 
         create: {
           bookingId,
           stripePaymentIntentId: paymentIntentId,
-          stripeAccountId: booking.trader.stripeAccountId || 'unconnected',
+          stripeAccountId: booking.trader?.stripeAccountId || 'unconnected',
           amount: config.stripe.jobFlatFeeCents,
           applicationFeeAmount: config.stripe.platformFlatFeeCents,
           status: 'SUCCEEDED',
@@ -262,6 +262,47 @@ const handleWebhookEvent = async (rawBody: Buffer | string, signature?: string) 
       });
 
       console.log(`[Stripe Webhook] ✅ Booking #${bookingId} confirmed & payment recorded.`);
+    }
+  }
+
+  // Handle Payment Intent Succeeded
+  if (event.type === 'payment_intent.succeeded') {
+    const paymentIntent = event.data.object as Stripe.PaymentIntent;
+    const bookingId = paymentIntent.metadata?.bookingId;
+
+    if (bookingId) {
+      const booking = await prisma.booking.update({
+        where: { id: bookingId },
+        data: { status: 'CONFIRMED' },
+        include: { trader: true },
+      });
+
+      await prisma.payment.upsert({
+        where: { bookingId },
+        update: {
+          stripePaymentIntentId: paymentIntent.id,
+          status: 'SUCCEEDED',
+          stripeEventId: event.id,
+          amount: paymentIntent.amount || config.stripe.jobFlatFeeCents,
+          applicationFeeAmount:
+            paymentIntent.application_fee_amount || config.stripe.platformFlatFeeCents,
+        },
+        create: {
+          bookingId,
+          stripePaymentIntentId: paymentIntent.id,
+          stripeAccountId:
+            (paymentIntent.transfer_data?.destination as string) ||
+            booking.trader?.stripeAccountId ||
+            'unconnected',
+          amount: paymentIntent.amount || config.stripe.jobFlatFeeCents,
+          applicationFeeAmount:
+            paymentIntent.application_fee_amount || config.stripe.platformFlatFeeCents,
+          status: 'SUCCEEDED',
+          stripeEventId: event.id,
+        },
+      });
+
+      console.log(`[Stripe Webhook] ✅ Booking #${bookingId} payment succeeded via PaymentIntent.`);
     }
   }
 
