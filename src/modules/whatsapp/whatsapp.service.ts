@@ -27,13 +27,10 @@ const normalizePayload = (body: Record<string, any>): INormalizedMessage => {
   };
 };
 
-const handleIncomingMessage = async (payload: Record<string, unknown>) => {
-  const normalized = normalizePayload(payload);
-  return BookingIntakeServices.processIncomingMessage(normalized);
-};
-
 const sendMessage = async (to: string, text: string) => {
   const { phoneNumberId, accessToken } = config.whatsapp;
+
+  console.log(`[WhatsApp Outbound] 📤 Attempting to send message to ${to}...`);
 
   if (
     accessToken &&
@@ -58,14 +55,34 @@ const sendMessage = async (to: string, text: string) => {
           },
         }
       );
+      console.log(`[WhatsApp Cloud API Success] ✅ Message dispatched to ${to} (ID: ${response.data?.messages?.[0]?.id})`);
       return { success: true, messageId: response.data?.messages?.[0]?.id };
     } catch (error: any) {
       console.error('[WhatsApp Cloud API Error]:', error?.response?.data || error.message);
+      return { success: false, error: error?.response?.data || error.message };
     }
   }
 
   console.log(`[WhatsApp Mock Dispatch] To: ${to} | Message: "${text}"`);
   return { success: true, mode: 'mock' };
+};
+
+const handleIncomingMessage = async (payload: Record<string, any>) => {
+  // If this is a delivery / read status update from Meta, ignore gracefully
+  const isStatusUpdate = !!payload?.entry?.[0]?.changes?.[0]?.value?.statuses;
+  if (isStatusUpdate) {
+    return { status: 'status_update_acknowledged' };
+  }
+
+  const normalized = normalizePayload(payload);
+  const result = await BookingIntakeServices.processIncomingMessage(normalized);
+
+  // Automatically dispatch the bot's calculated reply to the customer's WhatsApp!
+  if (result.reply && normalized.sender) {
+    await sendMessage(normalized.sender, result.reply);
+  }
+
+  return result;
 };
 
 export const WhatsAppServices = {
